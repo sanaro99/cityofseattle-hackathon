@@ -143,6 +143,24 @@ Currently uses localStorage for demo purposes. In production:
 - Analytics dashboard
 - Multi-language support
 
+## Backend Integration
+
+Set the API base URL so the frontend can talk to the Seattle City Customer Service backend.
+
+```env
+# filepath: d:\gitgit\cityofseattle-hackathon\.env.local
+NEXT_PUBLIC_API_BASE_URL=https://your-backend-host.example.com
+```
+
+Key endpoints the UI calls:
+
+- `POST /api/requests/` — create a new report/request
+- `GET /api/requests/{id}/` — fetch report status
+- `GET /api/requests/search/?email=...` — list the current user’s reports
+- `POST /api/prioritization/classify/` (optional future enhancement) — classification service
+
+Update `NEXT_PUBLIC_API_BASE_URL` to match your deployment.
+
 ## License
 
 This project is licensed under the GNU General Public License v3.0 - see the [LICENSE](LICENSE) file for details.

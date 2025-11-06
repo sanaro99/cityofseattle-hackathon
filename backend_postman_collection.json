@@ -1,0 +1,178 @@
+{
+  "info": {
+    "_postman_id": "d2f6a7e0-7c3b-4e1f-9a2b-000000000000",
+    "name": "Seattle City Customer Service API - Full",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Comprehensive Postman collection with auth, CRUD and custom endpoints (prioritization, requests actions, tableau connector). Update environment variables before use."
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Obtain JWT Tokens",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{adminUser}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/api/auth/token/" }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": { "exec": [], "type": "text/javascript" }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// Save access and refresh tokens to environment variables",
+                  "var json = pm.response.json();",
+                  "if (json.access) { pm.environment.set('accessToken', json.access); }",
+                  "if (json.refresh) { pm.environment.set('refreshToken', json.refresh); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh Access Token",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"refresh\": \"{{refreshToken}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/api/auth/token/refresh/" }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var json = pm.response.json();",
+                  "if (json.access) { pm.environment.set('accessToken', json.access); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Departments",
+      "item": [
+        {
+          "name": "List Departments",
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/departments/" } }
+        },
+        {
+          "name": "Create Department",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" }, { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Transportation\",\n  \"parent\": null,\n  \"service_categories\": [\"abandoned_vehicle\"],\n  \"avg_resolution_time_targets\": {\"abandoned_vehicle\": 7}\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/api/departments/" }
+          }
+        },
+        {
+          "name": "Retrieve Department",
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/departments/{{departmentId}}/" } }
+        },
+        {
+          "name": "Update Department (PATCH)",
+          "request": { "method": "PATCH", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" },{ "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"name\": \"Trans & Parking\" }" }, "url": { "raw": "{{baseUrl}}/api/departments/{{departmentId}}/" } }
+        },
+        {
+          "name": "Delete Department",
+          "request": { "method": "DELETE", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" } ], "url": { "raw": "{{baseUrl}}/api/departments/{{departmentId}}/" } }
+        }
+      ]
+    },
+    {
+      "name": "Employees",
+      "item": [
+        { "name": "List Employees", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/employees/" } } },
+        { "name": "Create Employee", "request": { "method": "POST", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" }, { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Alex Rivera\",\n  \"email\": \"alex.rivera@example.com\",\n  \"phone\": \"+1-206-555-0123\",\n  \"department\": {{departmentId}},\n  \"role\": \"worker\",\n  \"geographic_area\": \"District 7\",\n  \"service_categories\": [\"abandoned_vehicle\"],\n  \"active\": true\n}" }, "url": { "raw": "{{baseUrl}}/api/employees/" } } },
+        { "name": "Retrieve Employee", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/employees/{{employeeId}}/" } } },
+        { "name": "Update Employee (PATCH)", "request": { "method": "PATCH", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" }, { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"active\": false }" }, "url": { "raw": "{{baseUrl}}/api/employees/{{employeeId}}/" } } },
+        { "name": "Delete Employee", "request": { "method": "DELETE", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" } ], "url": { "raw": "{{baseUrl}}/api/employees/{{employeeId}}/" } } }
+      ]
+    },
+    {
+      "name": "Citizens",
+      "item": [
+        { "name": "List Citizens", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/citizens/" } } },
+        { "name": "Create Citizen", "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Jamie Park\",\n  \"email\": \"jamie.park@example.com\",\n  \"phone\": \"+1-206-555-9876\",\n  \"address\": \"123 Main St, Seattle, WA\",\n  \"account_status\": \"registered\",\n  \"notification_preferences\": {\"email\": true}\n}" }, "url": { "raw": "{{baseUrl}}/api/citizens/" } } },
+        { "name": "Retrieve Citizen", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/citizens/{{citizenId}}/" } } },
+        { "name": "Update Citizen (PATCH)", "request": { "method": "PATCH", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"notification_preferences\": { \"sms\": true } }" }, "url": { "raw": "{{baseUrl}}/api/citizens/{{citizenId}}/" } } },
+        { "name": "Delete Citizen", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/api/citizens/{{citizenId}}/" } } }
+      ]
+    },
+    {
+      "name": "Geographic Areas",
+      "item": [
+        { "name": "List Areas", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/areas/" } } },
+        { "name": "Create Area", "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{\n  \"name\": \"District 7\",\n  \"area_geojson\": { \"type\": \"Polygon\", \"coordinates\": [[[ -122.33, 47.60 ], [ -122.32, 47.61 ], [ -122.31, 47.60 ], [ -122.33, 47.60 ]]] },\n  \"demographic_overlays\": { \"population_density\": 10000 }\n}" }, "url": { "raw": "{{baseUrl}}/api/areas/" } } },
+        { "name": "Retrieve Area", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/areas/{{areaId}}/" } } },
+        { "name": "Update Area (PATCH)", "request": { "method": "PATCH", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"name\": \"District Seven\" }" }, "url": { "raw": "{{baseUrl}}/api/areas/{{areaId}}/" } } },
+        { "name": "Delete Area", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/api/areas/{{areaId}}/" } } }
+      ]
+    },
+    {
+      "name": "Requests",
+      "item": [
+        { "name": "List Requests", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/requests/" } } },
+        { "name": "Create Request (Guest)", "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{\n  \"description_original\": \"There is an abandoned vehicle blocking the alley.\",\n  \"location_lat\": 47.6097,\n  \"location_lng\": -122.3331,\n  \"location_address\": \"Alley behind 123 Main St\",\n  \"photos\": [\"https://example.com/photo1.jpg\"]\n}" }, "url": { "raw": "{{baseUrl}}/api/requests/" } } },
+        { "name": "Retrieve Request", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/requests/{{requestId}}/" } } },
+        { "name": "Update Request (PATCH)", "request": { "method": "PATCH", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"resolution_notes\": \"Left notice on vehicle\" }" }, "url": { "raw": "{{baseUrl}}/api/requests/{{requestId}}/" } } },
+        { "name": "Delete Request", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/api/requests/{{requestId}}/" } } },
+        { "name": "Update Request Status (custom)", "request": { "method": "PUT", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" }, { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"new_status\": \"in_progress\", \"notes\": \"Heading to site\" }" }, "url": { "raw": "{{baseUrl}}/api/requests/{{requestId}}/status/" } } },
+        { "name": "Search Requests (custom)", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/requests/search?q=pothole&phone=2065550123" } } },
+        { "name": "Nearby Requests (custom)", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/requests/nearby?lat=47.61&lng=-122.33&radius=0.01" } } }
+      ]
+    },
+    {
+      "name": "Prioritization",
+      "item": [
+        { "name": "Classify (NLP)", "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"description\": \"Large pothole on 5th Ave\", \"location\": { \"lat\": 47.61, \"lng\": -122.33 } }" }, "url": { "raw": "{{baseUrl}}/api/prioritization/classify/" } } },
+        { "name": "Assign", "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{accessToken}}" } ], "body": { "mode": "raw", "raw": "{ \"request_id\": \"{{requestId}}\" }" }, "url": { "raw": "{{baseUrl}}/api/prioritization/assign/" } } },
+        { "name": "Recalculate", "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"request_id\": \"{{requestId}}\" }" }, "url": { "raw": "{{baseUrl}}/api/prioritization/recalculate/" } } }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "item": [
+        { "name": "List Notifications", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/notifications/" } } },
+        { "name": "Create Notification", "request": { "method": "POST", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" }, { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"request\": \"{{requestId}}\", \"type\": \"assignment\", \"recipients\": [\"+12065550123\"], \"channels\": [\"sms\"], \"payload\": { \"message\": \"Assigned to Alex Rivera\" } }" }, "url": { "raw": "{{baseUrl}}/api/notifications/" } } }
+      ]
+    },
+    {
+      "name": "Tableau Connector",
+      "item": [
+        { "name": "Connector - Schema Metadata", "request": { "method": "GET", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" } ], "url": { "raw": "{{baseUrl}}/api/tableau/connector/" } } },
+        { "name": "Connector - Fetch Table Data (Request)", "request": { "method": "GET", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" } ], "url": { "raw": "{{baseUrl}}/api/tableau/connector/data/?table=Request&limit=500" } } }
+      ]
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" },
+    { "key": "adminUser", "value": "admin" },
+    { "key": "adminPassword", "value": "supersecret" },
+    { "key": "departmentId", "value": "1" },
+    { "key": "employeeId", "value": "1" },
+    { "key": "citizenId", "value": "1" },
+    { "key": "requestId", "value": "" },
+    { "key": "areaId", "value": "1" }
+  ]
+}

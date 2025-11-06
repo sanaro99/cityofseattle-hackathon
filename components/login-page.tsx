@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useRouter } from "next/navigation"
 import { Building2 } from "lucide-react"
+import Globe from "./globe"
+
 
 /**
  * Login Page Component
@@ -77,7 +79,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4 gap-10">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1 text-center">
           <div className="flex justify-center mb-4">
@@ -130,6 +132,12 @@ export function LoginPage() {
           </div>
         </CardContent>
       </Card>
+      <div className="w-full max-w-3xl px-6">
+        <div className="relative mx-auto aspect-square w-full max-w-[420px] overflow-hidden rounded-full border border-white/30 bg-slate-950/90 shadow-2xl">
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.4),_transparent_65%)]" />
+          <Globe className="h-full w-full" />
+        </div>
+      </div>
     </div>
   )
 }

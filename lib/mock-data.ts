@@ -281,3 +281,59 @@ export const mockKPIs: KPI[] = [
     trend: "neutral",
   },
 ]
+
+export type ReportStatus =
+  | "submitted"
+  | "in-progress"
+  | "resolved"
+  | "new"
+  | "open"
+  | "in_progress"
+  | "closed"
+  | string
+export type ReportCategory = "Animal Control" | "Abandoned Vehicle" | "General"
+
+export interface StatusChange {
+  status: string
+  notes?: string | null
+  changedAt?: string
+  updatedBy?: {
+    id?: string
+    name?: string
+    email?: string
+  } | null
+}
+
+export interface Report {
+  id: string
+  title: string
+  summary: string
+  details: string
+  category?: ReportCategory | string
+  status: ReportStatus
+  createdAt: string
+  location: {
+    latitude: number
+    longitude: number
+    label?: string
+  }
+  attachments?: string[]
+  requestNumber?: string
+  subCategory?: string
+  urgency?: string
+  priorityScore?: number | null
+  assignedTo?: {
+    id?: string
+    name?: string
+    email?: string
+  } | null
+  statusChangeHistory?: StatusChange[]
+  updatedAt?: string
+  metadata?: Record<string, unknown>
+}
+
+export const reportCategories: ReportCategory[] = [
+  "Animal Control",
+  "Abandoned Vehicle",
+  "General",
+]

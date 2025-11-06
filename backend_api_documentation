@@ -1,0 +1,96 @@
+Seattle City Customer Service Application
+
+Files added under `scsa/api/`:
+- models.py: Data models matching the PRD (Department, Employee, Citizen, GeographicArea, Request, Notification).
+- serializers.py: DRF ModelSerializers for the above models.
+- views.py: ModelViewSets for core models and simple prioritization APIViews (classify, assign, recalculate). Also RequestViewSet custom actions: status update, search, nearby.
+- urls.py: Router and explicit endpoints for prioritization.
+- admin.py: Model registrations for Django admin.
+- apps.py, __init__.py: app bootstrap.
+
+Project changes:
+- Updated `scsa/scsa/settings.py` to include `rest_framework`, `rest_framework_simplejwt`, and `api` in INSTALLED_APPS. Also added REST_FRAMEWORK and SIMPLE_JWT settings.
+- Updated `scsa/scsa/urls.py` to include `api.urls` under `/api/` and to include SimpleJWT auth urls under `/api/auth/`.
+- Added `scsa/requirements.txt` listing minimal dependencies.
+
+High-level API overview (main endpoints and behavior)
+
+Request Management APIs
+1) POST /api/requests/
+   - Create a new request. Body: fields matching Request model (e.g., description_original, location_lat, location_lng, photos (list of URLs), citizen id or citizen fields).
+   - Returns: created Request object (UUID id included).
+
+2) GET /api/requests/{request_id}/
+   - Retrieve full request object including status history.
+
+3) PUT /api/requests/{request_id}/status/
+   - Update status (employees only in a real deployment).
+   - Body: { new_status, notes, photos[] }
+   - Adds an entry to status_change_history and appends photos.
+
+4) GET /api/requests/search/?q=...&user_id=...&phone=...&email=...&request_number=...
+   - Search requests by text and/or user contact or id. Returns array of matches.
+
+5) GET /api/requests/nearby/?lat=..&lng=..&radius=..
+   - Returns public request summaries in a bounding box around lat/lng. This is a naive radius/bbox implementation for demo.
+
+Prioritization APIs
+1) POST /api/prioritization/classify/
+   - Body: { description, location }
+   - Performs a very small heuristic classification and returns { category, sub_category, urgency, extracted_data }
+   - Intended integration point for an NLP/ML service (e.g., OpenAI + fine-tuned model). Replace with ML pipeline when available.
+
+2) POST /api/prioritization/assign/
+   - Body: { request_id }
+   - Finds an available employee (by department if provided) with the least open requests and assigns the request to them. Returns assigned_employee_id and priority_score.
+
+3) POST /api/prioritization/recalculate/
+   - Body: { request_id }
+   - Recalculates priority_score using a placeholder heuristic. Intended to be replaced by real ML logic.
+
+Employee APIs
+- /api/employees/ (ModelViewSet) - list, retrieve, create, update, delete employees.
+- /api/employees/{id}/performance can be implemented later as a custom action.
+
+Notification APIs
+- /api/notifications/ - create notifications. Currently stores payload in DB; integration with Twilio/SendGrid/AWS SES should be implemented in Notification creation flow.
+
+Authentication
+- JWT endpoints are wired via `rest_framework_simplejwt` (included under `/api/auth/`). Use the included views to obtain tokens.
+
+How to run (local development)
+1) From the `scsa/` directory, create a virtual environment and install requirements:
+   python -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+
+2) Apply migrations and create a superuser:
+   python manage.py makemigrations
+   python manage.py migrate
+   python manage.py createsuperuser
+
+3) Run the development server:
+   python manage.py runserver
+
+4) Visit the browsable API at http://127.0.0.1:8000/api/ and admin at /admin/
+
+Notes, limitations, and next steps
+- The prioritization endpoints use simple heuristics and do not call any ML models; integrate OpenAI/GPT or an internal model for production-grade classification and priority scoring.
+- Notification sending is not integrated with Twilio/SendGrid; those should be added where Notification objects are created.
+- Geo queries are naive (bounding box). Replace with PostGIS and spatial queries for production.
+- Photos are stored as URL lists (JSONField). For file upload support use Django File/Image fields and a storage backend (S3).
+- Add tests and CI; add permissions so that only authorized employees can change statuses and assign requests.
+
+Files changed/created summary
+- scsa/scsa/settings.py (modified)
+- scsa/scsa/urls.py (modified)
+- scsa/api/ (new app with models, serializers, views, urls, admin)
+- scsa/requirements.txt (new)
+
+If you want, next I can:
+- Run `python manage.py makemigrations` and `migrate` for you (I can run commands in the shell here if you'd like).
+- Wire up GitHub Actions for tests and linting.
+- Implement a small seeded dataset (departments, sample employees) and a simple unit test for the assign endpoint.
+
+Contact / Developer notes
+All code is intentionally small and focused to make review fast. Replace the heuristics and placeholders with production integrations as a next step.

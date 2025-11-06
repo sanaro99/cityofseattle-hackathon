@@ -3,10 +3,18 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Navbar } from "@/components/navbar"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { mockRequests, type Request, type RequestStatus } from "@/lib/mock-data"
+import { searchReportsByEmail, type Report } from "@/lib/report-service"
+import { Badge } from "@/components/ui/badge"
+import { useToast } from "@/components/ui/use-toast"
 import { Clock, AlertCircle, CheckCircle2, ArrowRight } from "lucide-react"
 
 /**
@@ -17,7 +25,12 @@ import { Clock, AlertCircle, CheckCircle2, ArrowRight } from "lucide-react"
 export function UserDashboard() {
   const router = useRouter()
   const [requests, setRequests] = useState<Request[]>([])
+  const [reports, setReports] = useState<Report[]>([])
+  const [reportsLoading, setReportsLoading] = useState(true)
+  const [reportsError, setReportsError] = useState<string | null>(null)
   const [userEmail, setUserEmail] = useState("")
+
+  const { toast } = useToast()
 
   useEffect(() => {
     // Check authentication
@@ -33,6 +46,39 @@ export function UserDashboard() {
     // Filter requests for this user
     const userRequests = mockRequests.filter((req) => req.userId === user.email)
     setRequests(userRequests)
+
+    const loadReports = async (emailValue: string) => {
+      try {
+        if (process.env.NODE_ENV !== "production") {
+          console.debug("[UserDashboard] Loading reports for", emailValue)
+        }
+        setReportsLoading(true)
+        setReportsError(null)
+        const data = await searchReportsByEmail(emailValue)
+        setReports(data)
+      } catch (error) {
+        console.error(error)
+        const friendly =
+          error instanceof Error
+            ? error.message
+            : "Unable to load reports. Please try again later."
+        setReportsError(friendly)
+        toast({
+          title: "Could not load reports",
+          description: friendly,
+          variant: "destructive",
+        })
+        setReports([])
+      } finally {
+        setReportsLoading(false)
+      }
+    }
+
+    loadReports(user.email)
+    const handleFocus = () => loadReports(user.email)
+    window.addEventListener("focus", handleFocus)
+
+    return () => window.removeEventListener("focus", handleFocus)
   }, [router])
 
   // Get status badge styling
@@ -102,16 +148,85 @@ export function UserDashboard() {
     })
   }
 
+  const formatReportDate = (dateString: string) =>
+    new Date(dateString).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+
+  const formatStatus = (status?: string) =>
+    status ? status.replace(/-/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()) : "Submitted"
+
+  const formatUrgency = (value?: string) =>
+    value ? value.replace(/\b\w/g, (char) => char.toUpperCase()) : undefined
+
+  const handleCreateReport = () => router.push("/user/reports/new")
+
   return (
     <div className="min-h-screen bg-gray-50">
       <Navbar />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-foreground mb-2">My Requests</h1>
-          <p className="text-muted-foreground">Track and manage your submitted requests</p>
+        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-3xl font-bold text-foreground mb-2">My Requests</h1>
+            <p className="text-muted-foreground">Track and manage your submitted requests</p>
+          </div>
+          <Button className="sm:w-auto w-full" onClick={handleCreateReport}>
+            Report an Issue
+          </Button>
         </div>
+
+        {reports.length > 0 || reportsLoading || reportsError ? (
+          <Card className="mb-8">
+            <CardHeader>
+              <CardTitle className="text-lg">Recent Reports</CardTitle>
+              <CardDescription>Keep tabs on issues you’ve flagged for the city</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {reportsLoading ? (
+                <p className="text-sm text-muted-foreground">Loading your recent reports…</p>
+              ) : reports.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No reports yet. Use the button above to submit one.</p>
+              ) : (
+                reports.slice(0, 3).map((report) => (
+                  <div
+                    key={report.id}
+                    className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-border px-4 py-3 hover:bg-muted/60"
+                    onClick={() => router.push(`/user/reports/${report.id}`)}
+                    role="button"
+                  >
+                    <div className="space-y-1">
+                      <p className="font-medium text-foreground">{report.title}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {formatStatus(report.status)} · {formatReportDate(report.createdAt)}
+                      </p>
+                      {report.requestNumber && (
+                        <p className="text-xs text-muted-foreground">Tracking #{report.requestNumber}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {formatUrgency(report.urgency) && (
+                        <Badge variant="secondary">{formatUrgency(report.urgency)}</Badge>
+                      )}
+                      <Button size="sm" variant="outline" className="self-start sm:self-auto">
+                        View status
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
+              {reportsError && <p className="text-xs text-destructive">{reportsError}</p>}
+              {reports.length > 3 && !reportsLoading && (
+                <Button variant="ghost" className="px-0 text-sm" onClick={() => router.push("/user/reports/new")}>
+                  File another report
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        ) : null}
 
         {/* Stats Overview */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
