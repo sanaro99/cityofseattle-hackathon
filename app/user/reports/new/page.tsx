@@ -1,15 +1,28 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Navbar } from "@/components/navbar"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ReportLocationPicker, type ReportLocation } from "@/components/report-location-picker"
+import {
+  ReportLocationPicker,
+  type ReportLocation,
+} from "@/components/report-location-picker"
 import { reportCategories, type Report, type ReportCategory } from "@/lib/mock-data"
-import { classifyReport, createReport, type ClassificationResult } from "@/lib/report-service"
+import {
+  classifyReport,
+  createReport,
+  type ClassificationResult,
+} from "@/lib/report-service"
 import { useToast } from "@/components/ui/use-toast"
 
 const DEFAULT_LOCATION: ReportLocation = { latitude: 47.6062, longitude: -122.3321 }
@@ -36,7 +49,13 @@ const dataUrlToFile = (dataUrl: string, filename: string) => {
   return new File([bytes], filename, { type: mime })
 }
 
-export default function NewReportPage() {
+const ReportWizardFallback = () => (
+  <div className="flex min-h-screen items-center justify-center bg-gray-50 text-muted-foreground">
+    Loading report builder…
+  </div>
+)
+
+function ReportWizard() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { toast } = useToast()
@@ -452,17 +471,25 @@ export default function NewReportPage() {
       <Navbar />
       <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-8 flex flex-col gap-2">
-          <p className="text-sm font-medium text-muted-foreground uppercase tracking-wide">Report an Issue</p>
-          <h1 className="text-3xl font-bold text-foreground">Create a new report</h1>
-          <p className="text-muted-foreground">Step {step} · {stepLabel}</p>
+          <p className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
+            Report an Issue
+          </p>
+          <h1 className="text-3xl font-bold text-foreground">
+            Create a new report
+          </h1>
+          <p className="text-muted-foreground">
+            Step {step} · {stepLabel}
+          </p>
         </div>
 
         <Card>
           <CardHeader>
             <CardTitle>Step {step}</CardTitle>
             <CardDescription>
-              {step === 1 && "Upload evidence and confirm the pinpointed location."}
-              {step === 2 && "Review and edit the AI-generated description before proceeding."}
+              {step === 1 &&
+                "Upload evidence and confirm the pinpointed location."}
+              {step === 2 &&
+                "Review and edit the AI-generated description before proceeding."}
               {step === 3 && "Verify the report details and submit to the city."}
             </CardDescription>
           </CardHeader>
@@ -473,7 +500,12 @@ export default function NewReportPage() {
                 <section className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="report-image">Upload photo</Label>
-                    <Input id="report-image" type="file" accept="image/*" onChange={handleFileChange} />
+                    <Input
+                      id="report-image"
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFileChange}
+                    />
                     {imagePreview && (
                       <img
                         src={imagePreview}
@@ -488,15 +520,21 @@ export default function NewReportPage() {
                     <p className="text-sm text-muted-foreground">
                       {isLoadingLocation ? "Fetching your location…" : locationLabel}
                     </p>
-                    <ReportLocationPicker value={location} onChange={handleLocationChange} />
+                    <ReportLocationPicker
+                      value={location}
+                      onChange={handleLocationChange}
+                    />
                     <p className="text-xs text-muted-foreground">
-                      Click the map or drag the marker to adjust the location if needed.
+                      Click the map or drag the marker to adjust the location if
+                      needed.
                     </p>
                   </div>
                 </section>
 
                 <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-                  {locationError && <p className="text-sm text-destructive">{locationError}</p>}
+                  {locationError && (
+                    <p className="text-sm text-destructive">{locationError}</p>
+                  )}
                   <Button
                     onClick={advanceToReview}
                     disabled={!imagePreview || isGenerating}
@@ -515,12 +553,17 @@ export default function NewReportPage() {
                     <p>
                       <span className="font-medium">Suggested category:</span>{" "}
                       {classification.category ?? "General"}
-                      {classification.subCategory ? ` › ${classification.subCategory}` : ""}
+                      {classification.subCategory
+                        ? ` › ${classification.subCategory}`
+                        : ""}
                     </p>
                     {classification.urgency && (
                       <p className="mt-1">
                         <span className="font-medium">Urgency:</span>{" "}
-                        {classification.urgency.replace(/\b\w/g, (char) => char.toUpperCase())}
+                        {classification.urgency.replace(
+                          /\b\w/g,
+                          (char) => char.toUpperCase(),
+                        )}
                       </p>
                     )}
                   </div>
@@ -539,11 +582,17 @@ export default function NewReportPage() {
                 </section>
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-                  <Button variant="outline" onClick={() => setStep(1)} className="sm:w-auto w-full">
+                  <Button
+                    variant="outline"
+                    onClick={() => setStep(1)}
+                    className="sm:w-auto w-full"
+                  >
                     Back
                   </Button>
                   <div className="flex flex-col gap-2 sm:items-end">
-                    {locationError && <p className="text-sm text-destructive">{locationError}</p>}
+                    {locationError && (
+                      <p className="text-sm text-destructive">{locationError}</p>
+                    )}
                     <Button onClick={goToForm} className="sm:w-auto w-full">
                       Next: Final form
                     </Button>
@@ -631,7 +680,8 @@ export default function NewReportPage() {
                   <p className="font-medium text-foreground">Location</p>
                   <p>{locationLabel}</p>
                   <p className="mt-2">
-                    Coordinates: {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)}
+                    Coordinates: {location.latitude.toFixed(4)},{" "}
+                    {location.longitude.toFixed(4)}
                   </p>
                   {urgency && (
                     <p className="mt-2">
@@ -641,10 +691,19 @@ export default function NewReportPage() {
                 </div>
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-                  <Button type="button" variant="outline" onClick={() => setStep(2)} className="sm:w-auto w-full">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setStep(2)}
+                    className="sm:w-auto w-full"
+                  >
                     Back
                   </Button>
-                  <Button type="submit" disabled={isSubmitting} className="sm:w-auto w-full">
+                  <Button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="sm:w-auto w-full"
+                  >
                     {isSubmitting ? "Submitting…" : "Submit report"}
                   </Button>
                 </div>
@@ -654,5 +713,13 @@ export default function NewReportPage() {
         </Card>
       </main>
     </div>
+  )
+}
+
+export default function NewReportPage() {
+  return (
+    <Suspense fallback={<ReportWizardFallback />}>
+      <ReportWizard />
+    </Suspense>
   )
 }
