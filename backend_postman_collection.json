@@ -156,6 +156,93 @@
       ]
     },
     {
+      "name": "Auth (signup/login)",
+      "item": [
+        {
+          "name": "Citizen Signup",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"jamie.park@example.com\",\n  \"password\": \"supersecret\",\n  \"name\": \"Jamie Park\",\n  \"phone\": \"+1-206-555-9876\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/api/auth/signup/citizen/" }
+          }
+        },
+        {
+          "name": "Employee Signup",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex.rivera@example.com\",\n  \"password\": \"supersecret\",\n  \"name\": \"Alex Rivera\",\n  \"role\": \"worker\",\n  \"department_id\": {{departmentId}}\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/api/auth/signup/employee/" }
+          }
+        },
+        {
+          "name": "Login (email + password)",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"jamie.park@example.com\",\n  \"password\": \"supersecret\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/api/auth/login/" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Files",
+      "item": [
+        {
+          "name": "Upload File (multipart)",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" } ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "src": "./examples/sample.jpg" }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/api/files/" }
+          }
+        },
+        {
+          "name": "List Files",
+          "request": { "method": "GET", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" } ], "url": { "raw": "{{baseUrl}}/api/files/" } }
+        }
+      ]
+    },
+    {
+      "name": "WorkOrders",
+      "item": [
+        { "name": "List WorkOrders", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/workorders/" } } },
+        { "name": "Create WorkOrder", "request": { "method": "POST", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" }, { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"request\": \"{{requestId}}\", \"description\": \"Inspect and remove abandoned vehicle\" }" }, "url": { "raw": "{{baseUrl}}/api/workorders/" } } },
+        { "name": "Retrieve WorkOrder", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/workorders/{{workorderId}}/" } } }
+      ]
+    },
+    {
+      "name": "Request History",
+      "item": [
+        { "name": "List History", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/request-history/" } } },
+        { "name": "Create History", "request": { "method": "POST", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" }, { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{ \"request\": \"{{requestId}}\", \"change_type\": \"status_change\", \"from_value\": { \"status\": \"submitted\" }, \"to_value\": { \"status\": \"assigned\" } }" }, "url": { "raw": "{{baseUrl}}/api/request-history/" } } }
+      ]
+    },
+    {
+      "name": "Dev Tools",
+      "item": [
+        {
+          "name": "Seed Dummy Data",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "url": { "raw": "{{baseUrl}}/api/seed/" }
+          }
+        },
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/health/" } }
+        }
+      ]
+    },
+    {
       "name": "Tableau Connector",
       "item": [
         { "name": "Connector - Schema Metadata", "request": { "method": "GET", "header": [ { "key": "Authorization", "value": "Bearer {{accessToken}}" } ], "url": { "raw": "{{baseUrl}}/api/tableau/connector/" } } },
@@ -173,6 +260,7 @@
     { "key": "employeeId", "value": "1" },
     { "key": "citizenId", "value": "1" },
     { "key": "requestId", "value": "" },
+    { "key": "workorderId", "value": "" },
     { "key": "areaId", "value": "1" }
   ]
 }

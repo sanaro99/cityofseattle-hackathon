@@ -1,6 +1,6 @@
 "use client"
 
-import { apiFetch } from "@/lib/api-client"
+import { apiFetch } from "./api-client"
 import type { Report, ReportCategory, ReportStatus } from "@/lib/mock-data"
 
 type BackendReport = {
@@ -113,6 +113,59 @@ const mapReport = (data: BackendReport, fallback?: Partial<Report>): Report => (
   metadata: data.metadata ?? fallback?.metadata,
 })
 
+const BACKEND_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").trim().replace(/\/+$/, "")
+const FILE_UPLOAD_ENDPOINT = BACKEND_BASE_URL ? `${BACKEND_BASE_URL}/api/files/` : null
+
+async function uploadReportPhoto(dataUrl: string, originalName?: string | null): Promise<string> {
+  if (!FILE_UPLOAD_ENDPOINT) {
+    throw new Error("Photo upload endpoint is not configured.")
+  }
+
+  const [meta, base64] = dataUrl.split(",", 2)
+  if (!base64) {
+    throw new Error("Invalid image data provided.")
+  }
+
+  const mimeMatch = meta?.match(/data:(.*?);base64/)
+  const mimeType = mimeMatch?.[1] ?? "application/octet-stream"
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+
+  const blob = new Blob([bytes], { type: mimeType })
+  const formData = new FormData()
+  const safeName =
+    originalName && originalName.trim().length > 0 ? originalName : `report-photo-${Date.now()}.jpg`
+  formData.append("file", blob, safeName)
+
+  const response = await fetch(FILE_UPLOAD_ENDPOINT, {
+    method: "POST",
+    body: formData,
+  })
+
+  if (!response.ok) {
+    const preview = await response.clone().text()
+    console.error("[report-service] backend photo upload failed", {
+      status: response.status,
+      preview: preview.slice(0, 400),
+    })
+    throw new Error(preview || `Photo upload failed with status ${response.status}`)
+  }
+
+  const json = await response.json()
+  const uploadedUrl: string | undefined = json?.file ?? json?.url ?? json?.path
+
+  if (!uploadedUrl) {
+    console.error("[report-service] upload response missing file url", json)
+    throw new Error("Photo upload succeeded but did not return a file URL.")
+  }
+
+  return uploadedUrl
+}
+
 export type CreateReportInput = {
   reporterEmail: string
   title: string
@@ -125,69 +178,109 @@ export type CreateReportInput = {
     longitude: number
   }
   attachmentDataUrl?: string | null
+  attachmentFileName?: string | null
   subCategory?: string | null
   urgency?: string | null
   classification?: ClassificationResult | null
 }
 
 export async function createReport(input: CreateReportInput): Promise<Report> {
-  const metadata: Record<string, unknown> = { submitted_via: "web-portal" }
-  if (input.classification) {
-    metadata.classification = input.classification
-    if (input.classification.department) {
-      metadata.department_hint = input.classification.department
+  const classificationCategory = (input.category ?? input.classification?.category ?? "General") as
+    | ReportCategory
+    | string
+  const classificationSubCategory = input.subCategory ?? input.classification?.subCategory ?? ""
+
+  const metadata: Record<string, unknown> = {
+    submitted_via: "web-portal",
+    ...(input.classification ? { classification: input.classification } : {}),
+  }
+  if (input.classification?.department) {
+    metadata.department_hint = input.classification.department
+  }
+  if (input.classification?.dynamicFields) {
+    metadata.dynamic_fields = input.classification.dynamicFields
+  }
+
+  const photos: string[] = []
+
+  if (input.attachmentDataUrl) {
+    if (process.env.NODE_ENV !== "production") {
+      console.debug("[report-service] preparing photo upload", {
+        hasEndpoint: Boolean(FILE_UPLOAD_ENDPOINT),
+        fileName: input.attachmentFileName,
+      })
     }
-    if (input.classification.dynamicFields) {
-      metadata.dynamic_fields = input.classification.dynamicFields
+
+    try {
+      const uploadedUrl = await uploadReportPhoto(input.attachmentDataUrl, input.attachmentFileName)
+      photos.push(uploadedUrl)
+      if (process.env.NODE_ENV !== "production") {
+        console.debug("[report-service] photo uploaded", { uploadedUrl })
+      }
+    } catch (error) {
+      console.error("[report-service] photo upload failed", error)
+      throw new Error(
+        error instanceof Error ? `We couldn't upload the photo: ${error.message}` : "Photo upload failed. Please try again.",
+      )
     }
   }
 
-  const body: Record<string, unknown> = {
-    description_original: input.summary,
-    details: input.details,
-    title: input.title,
-    category: input.category,
-    sub_category: input.subCategory,
-    urgency: input.urgency,
+  const payload = {
+    description_original: input.details?.trim() ? input.details : input.summary,
+    description_processed: input.summary,
+    category: classificationCategory,
+    sub_category: classificationSubCategory,
     location_lat: input.location.latitude,
     location_lng: input.location.longitude,
     location_address: input.location.label,
-    photos: input.attachmentDataUrl ? [input.attachmentDataUrl] : [],
-    citizen: input.reporterEmail
-      ? {
-          email: input.reporterEmail,
-        }
-      : undefined,
-    metadata,
+    photos,
   }
 
-  if (!input.category) delete body.category
-  if (!input.subCategory) {
-    delete body.sub_category
-  }
-  if (!input.urgency) {
-    delete body.urgency
-  }
-  if (!input.attachmentDataUrl) delete body.photos
-  if (!input.reporterEmail) delete body.citizen
-  if (!input.classification) {
-    delete body.metadata?.classification
+  if (process.env.NODE_ENV !== "production") {
+    console.debug("[report-service] createReport →", {
+      endpoint: "POST api/requests/",
+      payload,
+    })
   }
 
-  const response = await apiFetch<BackendReport>("/api/requests/", {
-    method: "POST",
-    body: JSON.stringify(body),
-  })
+  try {
+    const created = await apiFetch<BackendReport>("api/requests/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    })
 
-  return mapReport(response, {
-    title: input.title,
-    summary: input.summary,
-    details: input.details,
-    category: input.category,
-    location: input.location,
-    createdAt: new Date().toISOString(),
-    attachments: input.attachmentDataUrl ? [input.attachmentDataUrl] : undefined,
-  })
+    if (process.env.NODE_ENV !== "production") {
+      console.debug("[report-service] createReport ←", {
+        id: created?.id,
+        requestNumber: created?.request_number ?? created?.requestNumber,
+        status: created?.status,
+      })
+    }
+
+    const fallback: Partial<Report> = {
+      title: input.title,
+      summary: input.summary,
+      details: input.details,
+      category: classificationCategory,
+      subCategory: classificationSubCategory || undefined,
+      urgency: input.urgency ?? input.classification?.urgency,
+      location: input.location,
+      attachments: photos,
+      metadata,
+    }
+
+    return mapReport(created, fallback)
+  } catch (error) {
+    console.error("[report-service] createReport error", error)
+    const rawMessage =
+      error instanceof Error
+        ? error.message
+        : "We couldn’t submit your report right now. Please try again in a moment."
+    const friendlyMessage = rawMessage.toLowerCase().includes("auth")
+      ? "We couldn’t submit your report right now. Please try again in a moment."
+      : rawMessage
+    throw new Error(friendlyMessage)
+  }
 }
 
 export async function getReportById(id: string): Promise<Report | null> {
@@ -198,35 +291,38 @@ export async function getReportById(id: string): Promise<Report | null> {
 
 export async function classifyReport(input: {
   description: string
-  latitude?: number
-  longitude?: number
+  latitude: number
+  longitude: number
   address?: string
 }): Promise<ClassificationResult> {
+  const requestBody = {
+    description: input.description,
+    location: { lat: input.latitude, lng: input.longitude, address: input.address },
+  }
+
+  if (process.env.NODE_ENV !== "production") {
+    console.debug("[report-service] classifyReport →", requestBody)
+  }
+
   try {
-    const result = await apiFetch<{
+    const raw = await apiFetch<{
       category?: string
-      sub_category?: string
+      sub_category?: string | null
       urgency?: string
-      description?: string
+      extracted_data?: Record<string, string>
       title?: string
+      description?: string
       department?: string
-      dynamic_fields?: Record<string, unknown>
-      extracted_data?: Record<string, unknown>
-    }>("/api/prioritization/classify/", {
+    }>("api/prioritization/classify/", {
       method: "POST",
-      body: JSON.stringify({
-        description: input.description,
-        location: input.latitude
-          ? { lat: input.latitude, lng: input.longitude, address: input.address }
-          : undefined,
-      }),
+      body: JSON.stringify(requestBody),
     })
 
     if (process.env.NODE_ENV !== "production") {
-      console.debug("[report-service] classifyReport success", result)
+      console.debug("[report-service] classifyReport ←", raw)
     }
 
-    const extracted = result.extracted_data ?? {}
+    const extracted = raw.extracted_data ?? {}
     const dynamicFields: Record<string, string> = {}
 
     const registerField = (key: string, value: unknown) => {
@@ -235,37 +331,37 @@ export async function classifyReport(input: {
       dynamicFields[key] = String(value)
     }
 
-    const hintedDynamic = (result.dynamic_fields ?? extracted) as Record<string, unknown>
+    const hintedDynamic = (raw.dynamic_fields ?? extracted) as Record<string, unknown>
     Object.entries(hintedDynamic).forEach(([key, value]) => {
       if (["description", "title", "category", "sub_category", "urgency", "department"].includes(key)) return
       registerField(key, value)
     })
 
     const description =
-      typeof result.description === "string"
-        ? result.description
+      typeof raw.description === "string"
+        ? raw.description
         : typeof extracted["description"] === "string"
           ? (extracted["description"] as string)
           : undefined
 
     const title =
-      typeof result.title === "string"
-        ? result.title
+      typeof raw.title === "string"
+        ? raw.title
         : typeof extracted["title"] === "string"
           ? (extracted["title"] as string)
           : undefined
 
     const department =
-      typeof result.department === "string"
-        ? result.department
+      typeof raw.department === "string"
+        ? raw.department
         : typeof extracted["department"] === "string"
           ? (extracted["department"] as string)
           : undefined
 
     return {
-      category: result.category,
-      subCategory: result.sub_category,
-      urgency: result.urgency,
+      category: raw.category,
+      subCategory: raw.sub_category,
+      urgency: raw.urgency,
       description,
       title,
       department,
@@ -273,10 +369,10 @@ export async function classifyReport(input: {
       extractedData: extracted,
     }
   } catch (error) {
-    console.warn("Classification unavailable, using fallback guidance.", error)
-    const warning =
-      error instanceof Error ? error.message : "Classification service unavailable."
-    return { warning }
+    console.error("[report-service] classifyReport error", error)
+    throw new Error(
+      error instanceof Error ? error.message : "We couldn’t analyze the report right now. Please try again shortly.",
+    )
   }
 }
 

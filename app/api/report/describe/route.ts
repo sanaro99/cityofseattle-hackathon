@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { GoogleGenerativeAI } from "@google/generative-ai"
 
 type DescribePayload = {
   imageName?: string
@@ -33,13 +34,12 @@ const fallbackDynamicFields = (category: string) => {
 
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-latest:generateContent"
 
-const systemPrompt =
+const SYSTEM_PROMPT =
   "You are the Seattle City Customer Service dispatch assistant. " +
-  "Using the provided location context and photo, identify the most likely public service issue, " +
-  "the responsible city department, and any category-specific data field crews need (e.g. license plates, animal species). " +
-  "THINK step-by-step about what the image and location imply. " +
-  "Respond only with minified JSON matching this schema:\n" +
-  "{\n" +
+  "Using BOTH the provided location context and photo, determine the most likely public service issue, " +
+  "the responsible city department, and any category-specific fields crews require (e.g., license plates, animal species). " +
+  "THINK CAREFULLY and return a COMPLETE RESPONSE that matches this exact JSON schema with lowercase keys:\n" +
+  '{\n' +
   '  "title": string,\n' +
   '  "description": string,\n' +
   '  "category": string,\n' +
@@ -48,20 +48,33 @@ const systemPrompt =
   '  "department": string,\n' +
   '  "dynamic_fields": { [key: string]: string }\n' +
   "}\n" +
-  "Choose dynamic_fields keys relevant to the issue (for example {\"license_plate\":\"...\"}). " +
-  "Do not include markdown or any additional commentary."
+  "Rules:\n" +
+  "1. Return ONLY raw JSON. Do NOT include markdown, code fences, explanations, or extra text.\n" +
+  "2. Title must follow the pattern \"<category> near <location>\" using the provided location label (capitalize properly).\n" +
+  "3. Description must be 2-3 sentences that mention the location, provide objective observations from the photo, and include any subjective triage details or urgency cues.\n" +
+  '4. If unsure about a field, use an empty string "" (or null for sub_category). dynamic_fields must be an object (use {} if nothing applies).\n' +
+  "5. When the category is not \"General\", include at least one meaningful dynamic_fields entry (e.g., license_plate, animal_species).\n"
 
 export async function POST(request: Request) {
   const body = (await request.json()) as DescribePayload
   const label = body.locationLabel ?? "the reported location"
+  const locationShort = label.split(",")[0]?.trim() || label
   const descriptor = body.imageName?.toLowerCase() ?? ""
   const apiKey = process.env.GEMINI_API_KEY?.trim()
+  const shouldLog = process.env.NODE_ENV !== "production"
 
   if (!apiKey || !body.imagePreview) {
     const category = FALLBACK_CATEGORY(descriptor)
+    if (shouldLog) {
+      console.debug("[report/describe] using fallback response", {
+        locationLabel: label,
+        imageProvided: Boolean(body.imagePreview),
+        category,
+      })
+    }
     return NextResponse.json({
-      title: category === "General" ? "Citizen service request" : `${category} issue`,
-      description: `Potential issue detected near ${label}.`,
+      title: category === "General" ? `General issue near ${locationShort}` : `${category} issue near ${locationShort}`,
+      description: `Potential ${category.toLowerCase()} concern reported near ${locationShort}. Additional inspection recommended at ${label}.`,
       category,
       sub_category: null,
       urgency: "medium",
@@ -79,41 +92,63 @@ export async function POST(request: Request) {
     base64Data = data
   }
 
-  const userPrompt = `Citizen submitted a photo near ${label} (lat ${body.latitude.toFixed(
-    4,
-  )}, lon ${body.longitude.toFixed(
-    4,
-  )}). Describe the maintenance or safety issue and recommend field crew actions based on Seattle city services.`
+  const genAI = new GoogleGenerativeAI(apiKey)
+  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" })
+
+  if (shouldLog) {
+    console.debug("[report/describe] Gemini request metadata", {
+      imageName: body.imageName,
+      mimeType,
+      previewLength: base64Data?.length ?? 0,
+      latitude: body.latitude,
+      longitude: body.longitude,
+      locationLabel: body.locationLabel,
+    })
+  }
 
   try {
-    const response = await fetch(`${GEMINI_ENDPOINT}?key=${apiKey}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemPrompt }] },
-        contents: [
-          {
-            role: "user",
-            parts: [
-              { text: userPrompt },
-              { inline_data: { mime_type: mimeType, data: base64Data } },
-            ],
-          },
-        ],
-      }),
+    const result = await model.generateContent({
+      systemInstruction: {
+        role: "system",
+        parts: [{ text: SYSTEM_PROMPT }],
+      },
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `Citizen submitted a photo near ${label} (lat ${body.latitude.toFixed(
+                4,
+              )}, lon ${body.longitude.toFixed(
+                4,
+              )}). Identify the issue, category, urgency, department, and key dynamic fields crew members need. Craft the title as "<category> near ${locationShort}" and ensure the description references this location with objective and subjective details.`,
+            },
+            { inlineData: { data: base64Data, mimeType } },
+          ],
+        },
+      ],
     })
 
-    if (!response.ok) {
-      const text = await response.text()
-      throw new Error(`Gemini request failed (${response.status}): ${text}`)
-    }
-
-    const payload = (await response.json()) as any
-    const candidateText: string | undefined =
-      payload?.candidates?.[0]?.content?.parts?.find((part: any) => part.text)?.text
+    const candidateText = result.response.text()
 
     if (!candidateText) {
       throw new Error("Gemini response missing content")
+    }
+
+    const sanitized = candidateText
+      .replace(/```json\s*/gi, "")
+      .replace(/```/g, "")
+      .trim()
+
+    if (shouldLog) {
+      console.debug("[report/describe] Gemini response snippet", sanitized.slice(0, 400))
+      if (sanitized !== candidateText) {
+        console.debug("[report/describe] Removed formatting artifacts from Gemini output")
+      }
+    }
+
+    if (!sanitized.startsWith("{")) {
+      throw new Error("Gemini response was not valid JSON (missing object start)")
     }
 
     let parsed: {
@@ -126,24 +161,39 @@ export async function POST(request: Request) {
       dynamic_fields?: Record<string, unknown>
     }
     try {
-      parsed = JSON.parse(candidateText)
+      parsed = JSON.parse(sanitized)
     } catch {
       throw new Error("Gemini response was not valid JSON")
     }
 
     const category = parsed.category ?? FALLBACK_CATEGORY(descriptor)
-    const dynamicFields =
+    const normalizedTitle =
+      parsed.title && parsed.title.toLowerCase().includes(locationShort.toLowerCase())
+        ? parsed.title
+        : `${category} near ${locationShort}`
+    const normalizedDescription =
+      parsed.description && parsed.description.toLowerCase().includes(locationShort.toLowerCase())
+        ? parsed.description
+        : `${parsed.description ? `${parsed.description.trim()} ` : ""}Observed near ${locationShort} at ${label}.`
+    const dynamicFieldsRaw =
       parsed.dynamic_fields && typeof parsed.dynamic_fields === "object"
         ? Object.fromEntries(
             Object.entries(parsed.dynamic_fields).map(([key, value]) => [key, String(value ?? "")]),
           )
-        : fallbackDynamicFields(category)
+        : {}
+    const dynamicFields =
+      Object.keys(dynamicFieldsRaw).length > 0 ? dynamicFieldsRaw : fallbackDynamicFields(category)
+
+    if (shouldLog) {
+      console.debug("[report/describe] parsed classification", {
+        category,
+        dynamicFieldKeys: Object.keys(dynamicFields),
+      })
+    }
 
     return NextResponse.json({
-      title:
-        parsed.title ??
-        (category === "General" ? "Citizen service request" : `${category} issue`),
-      description: parsed.description ?? `Potential issue detected near ${label}.`,
+      title: normalizedTitle,
+      description: normalizedDescription,
       category,
       sub_category: parsed.sub_category ?? null,
       urgency: parsed.urgency ?? "medium",
@@ -153,9 +203,15 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Gemini classification error:", error)
     const category = FALLBACK_CATEGORY(descriptor)
+    if (shouldLog) {
+      console.debug("[report/describe] falling back after Gemini error", {
+        locationLabel: label,
+        inferredCategory: category,
+      })
+    }
     return NextResponse.json({
-      title: category === "General" ? "Citizen service request" : `${category} issue`,
-      description: `Potential issue detected near ${label}.`,
+      title: category === "General" ? `General issue near ${locationShort}` : `${category} issue near ${locationShort}`,
+      description: `Potential ${category.toLowerCase()} concern reported near ${locationShort}. Additional inspection recommended at ${label}.`,
       category,
       sub_category: null,
       urgency: "medium",

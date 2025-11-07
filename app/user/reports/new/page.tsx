@@ -1,7 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Navbar } from "@/components/navbar"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -10,11 +10,36 @@ import { Label } from "@/components/ui/label"
 import { ReportLocationPicker, type ReportLocation } from "@/components/report-location-picker"
 import { reportCategories, type Report, type ReportCategory } from "@/lib/mock-data"
 import { classifyReport, createReport, type ClassificationResult } from "@/lib/report-service"
+import { useToast } from "@/components/ui/use-toast"
 
 const DEFAULT_LOCATION: ReportLocation = { latitude: 47.6062, longitude: -122.3321 }
 
+type DescribeResponse = {
+  title?: string
+  description?: string
+  category?: string
+  sub_category?: string | null
+  urgency?: string
+  department?: string
+  dynamic_fields?: Record<string, unknown>
+}
+
+const dataUrlToFile = (dataUrl: string, filename: string) => {
+  const [meta, content] = dataUrl.split(",")
+  const mimeMatch = meta?.match(/data:(.*?);/)
+  const mime = mimeMatch ? mimeMatch[1] : "image/png"
+  const binary = atob(content ?? "")
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new File([bytes], filename, { type: mime })
+}
+
 export default function NewReportPage() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const { toast } = useToast()
 
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [imageFile, setImageFile] = useState<File | null>(null)
@@ -32,11 +57,20 @@ export default function NewReportPage() {
   const [subCategory, setSubCategory] = useState("")
   const [urgency, setUrgency] = useState("medium")
   const [classification, setClassification] = useState<ClassificationResult | null>(null)
+  const [contactEmail, setContactEmail] = useState("")
 
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [reporterEmail, setReporterEmail] = useState<string | null>(null)
   const [authChecked, setAuthChecked] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+
+  const [dynamicFields, setDynamicFields] = useState<Record<string, string>>({})
+  const [notes, setNotes] = useState("")
+  const [departmentRecommendation, setDepartmentRecommendation] = useState("")
+  const [title, setTitle] = useState("")
+  const prefillAppliedRef = useRef(false)
+  const autoAdvanceImageRef = useRef(false)
+  const autoAdvanceTriggeredRef = useRef(false)
 
   const lookupLocationLabel = useCallback(async (coords: ReportLocation) => {
     try {
@@ -83,21 +117,75 @@ export default function NewReportPage() {
   }, [lookupLocationLabel])
 
   useEffect(() => {
+    if (typeof window === "undefined") return
     const storedUser = window.localStorage.getItem("user")
-    if (!storedUser) {
-      router.push("/")
-      return
+    if (storedUser) {
+      try {
+        const parsed = JSON.parse(storedUser)
+        setReporterEmail(parsed.email ?? null)
+        setContactEmail(parsed.email ?? "")
+      } catch {
+        setReporterEmail(null)
+      }
+    }
+    setAuthChecked(true)
+  }, [])
+
+  useEffect(() => {
+    if (prefillAppliedRef.current) return
+    if (typeof window === "undefined") return
+
+    const mode = searchParams.get("mode")
+    const storedDescription =
+      searchParams.get("prefillDescription") ??
+      window.sessionStorage.getItem("prefillReportDescription") ??
+      ""
+    const storedContact =
+      searchParams.get("contact") ??
+      window.sessionStorage.getItem("prefillReportContact") ??
+      ""
+    const storedImage =
+      mode === "image"
+        ? window.sessionStorage.getItem("prefillReportImage")
+        : null
+    const storedImageName =
+      window.sessionStorage.getItem("prefillReportImageName") ??
+      "report-photo.png"
+    const autoAdvanceFlag = window.sessionStorage.getItem("prefillAutoAdvance")
+
+    if (storedImage) {
+      setImagePreview(storedImage)
+      setImageFile(dataUrlToFile(storedImage, storedImageName))
+      setStep(1)
+      window.sessionStorage.removeItem("prefillReportImage")
+      window.sessionStorage.removeItem("prefillReportImageName")
+      if (autoAdvanceFlag === "image") {
+        autoAdvanceImageRef.current = true
+        window.sessionStorage.removeItem("prefillAutoAdvance")
+      }
+    } else if (autoAdvanceFlag) {
+      window.sessionStorage.removeItem("prefillAutoAdvance")
     }
 
-    try {
-      const parsed = JSON.parse(storedUser)
-      setReporterEmail(parsed.email)
-    } catch {
-      setReporterEmail(null)
-    } finally {
-      setAuthChecked(true)
+    if (storedDescription) {
+      setSummaryDraft((prev) => prev || storedDescription)
+      setDetailsDraft((prev) => prev || storedDescription)
+      if (mode !== "image") {
+        setStep(2)
+      }
+      window.sessionStorage.removeItem("prefillReportDescription")
     }
-  }, [router])
+
+    if (storedContact && !notes) {
+      setNotes(storedContact)
+      if (!contactEmail) setContactEmail(storedContact)
+      window.sessionStorage.removeItem("prefillReportContact")
+    }
+
+    if (storedImage || storedDescription || storedContact) {
+      prefillAppliedRef.current = true
+    }
+  }, [searchParams, notes, contactEmail])
 
   const handleLocationChange = useCallback(
     (coords: ReportLocation) => {
@@ -125,58 +213,163 @@ export default function NewReportPage() {
     return "General"
   }
 
-  const advanceToReview = async () => {
-    if (!imagePreview) return
+  const deriveTitle = useCallback((descriptionText: string, categoryHint?: string | null) => {
+    if (categoryHint) return `${categoryHint} issue`
+    if (!descriptionText) return "Citizen service request"
+    return descriptionText.length > 60 ? `${descriptionText.slice(0, 57)}…` : descriptionText
+  }, [])
+
+  const advanceToReview = useCallback(async () => {
+    if (!imagePreview || !imageFile) return
     setIsGenerating(true)
     setLocationError(null)
 
     try {
-      const description = `Citizen report created via web portal${imageFile ? ` with attachment ${imageFile.name}` : ""}.`
-      const result = await classifyReport({
-        description,
+      const describePayload = {
+        imageName: imageFile?.name,
+        imagePreview,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        locationLabel,
+      }
+
+      if (process.env.NODE_ENV !== "production") {
+        console.debug("[ReportWizard] describe request payload", {
+          imageName: describePayload.imageName,
+          latitude: describePayload.latitude,
+          longitude: describePayload.longitude,
+          locationLabel: describePayload.locationLabel,
+          previewLength: describePayload.imagePreview?.length ?? 0,
+        })
+      }
+
+      const describeResponse = await fetch("/api/report/describe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(describePayload),
+      })
+
+      if (!describeResponse.ok) {
+        throw new Error(`Describe endpoint failed (${describeResponse.status})`)
+      }
+
+      const describeResult = (await describeResponse.json()) as DescribeResponse
+
+      if (process.env.NODE_ENV !== "production") {
+        console.debug("[ReportWizard] describe response", describeResult)
+      }
+
+      const fallbackSummary = `Potential issue reported near ${locationLabel}.`
+      const baseSummary = describeResult.description?.trim() || fallbackSummary
+      const baseCategory = (describeResult.category as ReportCategory | undefined) ?? deriveCategory(baseSummary)
+      const baseSubCategory = describeResult.sub_category ?? ""
+      const baseUrgency = describeResult.urgency ?? "medium"
+      const baseDepartment = describeResult.department ?? ""
+      const baseTitle = describeResult.title?.trim() || deriveTitle(baseSummary, describeResult.category ?? baseCategory)
+
+      const describeDynamicFields =
+        describeResult.dynamic_fields && typeof describeResult.dynamic_fields === "object"
+          ? Object.fromEntries(
+              Object.entries(describeResult.dynamic_fields).map(([key, value]) => [key, String(value ?? "")]),
+            )
+          : {}
+
+      const backendClassification = await classifyReport({
+        description: baseSummary,
         latitude: location.latitude,
         longitude: location.longitude,
         address: locationLabel,
       })
 
-      const fallbackSummary = `Issue reported near ${locationLabel}.`
-      const suggestedSummary =
-        (result.extractedData?.summary as string | undefined) ??
-        fallbackSummary
-      const detailSections: string[] = []
-
-      if (result.subCategory) {
-        detailSections.push(`Suggested sub-category: ${result.subCategory}`)
-      }
-      if (result.urgency) {
-        detailSections.push(`Urgency: ${result.urgency}`)
-      }
-      const recommended =
-        (result.extractedData?.instructions as string | undefined) ??
-        (result.extractedData?.recommended_response as string | undefined)
-      if (recommended) {
-        detailSections.push(recommended)
-      }
-      if (detailSections.length === 0) {
-        detailSections.push(
-          "Review the location and provide any extra context city crews might need before dispatch."
-        )
+      if (process.env.NODE_ENV !== "production") {
+        console.debug("[ReportWizard] backend classification response", backendClassification)
       }
 
-      setClassification(result)
-      setSummaryDraft(suggestedSummary)
-      setDetailsDraft(detailSections.join("\n\n"))
-      setCategory((result.category as ReportCategory) ?? deriveCategory(suggestedSummary))
-      setSubCategory(result.subCategory ?? "")
-      setUrgency(result.urgency ?? "medium")
+      const mergedDynamicFields = {
+        ...(backendClassification.dynamicFields ?? {}),
+        ...describeDynamicFields,
+      }
+
+      if (process.env.NODE_ENV !== "production") {
+        console.debug("[ReportWizard] merged dynamic fields", mergedDynamicFields)
+      }
+
+      const finalCategory =
+        (backendClassification.category as ReportCategory | undefined) ?? baseCategory ?? deriveCategory(baseSummary)
+      const finalSubCategory = backendClassification.subCategory ?? baseSubCategory
+      const finalUrgency = backendClassification.urgency ?? baseUrgency
+      const finalDepartment = backendClassification.department ?? baseDepartment
+      const finalTitle = backendClassification.title?.trim() || baseTitle
+      const finalSummary = backendClassification.description?.trim() || baseSummary
+
+      const finalClassification: ClassificationResult = {
+        ...backendClassification,
+        category: finalCategory,
+        subCategory: finalSubCategory,
+        urgency: finalUrgency,
+        description: finalSummary,
+        title: finalTitle,
+        department: finalDepartment,
+        dynamicFields: Object.keys(mergedDynamicFields).length ? mergedDynamicFields : undefined,
+      }
+
+      setClassification(finalClassification)
+      setCategory(finalCategory)
+      setSubCategory(finalSubCategory)
+      setUrgency(finalUrgency)
+      setTitle(finalTitle)
+      setSummaryDraft(finalSummary)
+      setDepartmentRecommendation(finalDepartment)
+      setDynamicFields(mergedDynamicFields)
+      setNotes("")
+
+      if (finalClassification.warning) {
+        toast({
+          title: "Using basic suggestions",
+          description: finalClassification.warning,
+        })
+      }
+
       setStep(2)
     } catch (error) {
       console.error(error)
+      const fallbackSummary = `Potential issue reported near ${locationLabel}.`
       setLocationError("Could not generate description. Please retry.")
+      const fallbackCategory = deriveCategory(fallbackSummary)
+      setCategory(fallbackCategory)
+      setSubCategory("")
+      setUrgency("medium")
+      setTitle(deriveTitle(fallbackSummary, fallbackCategory))
+      setSummaryDraft(fallbackSummary)
+      setDepartmentRecommendation("")
+      setDynamicFields({})
+      setNotes("")
+      toast({
+        title: "Classification failed",
+        description:
+          error instanceof Error ? error.message : "Image review is currently unavailable.",
+        variant: "destructive",
+      })
     } finally {
       setIsGenerating(false)
     }
-  }
+  }, [
+    imagePreview,
+    imageFile,
+    location.latitude,
+    location.longitude,
+    locationLabel,
+    deriveCategory,
+    deriveTitle,
+    toast,
+  ])
+
+  useEffect(() => {
+    if (!autoAdvanceImageRef.current || autoAdvanceTriggeredRef.current) return
+    if (!imagePreview || !imageFile || step !== 1) return
+    autoAdvanceTriggeredRef.current = true
+    void advanceToReview()
+  }, [advanceToReview, imageFile, imagePreview, step])
 
   const goToForm = () => {
     if (!summaryDraft.trim()) {
@@ -190,17 +383,17 @@ export default function NewReportPage() {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!summaryDraft.trim()) return
-    if (!reporterEmail) {
-      setSubmitError("Please sign in again to submit a report.")
-      return
-    }
 
     setSubmitError(null)
     setIsSubmitting(true)
 
     try {
+      const fallbackEmail = `guest+${Date.now()}@sefia.city`
+      const effectiveEmail =
+        contactEmail.trim() || (reporterEmail ?? "").trim() || fallbackEmail
+
       const created = await createReport({
-        reporterEmail,
+        reporterEmail: effectiveEmail,
         title: title.trim() || "Public safety report",
         summary: summaryDraft.trim(),
         details: detailsDraft.trim(),
@@ -209,18 +402,36 @@ export default function NewReportPage() {
         urgency,
         classification,
         status: "submitted",
+        location: {
+          latitude: location.latitude,
+          longitude: location.longitude,
+          label: locationLabel,
+        },
         locationLabel,
         latitude: location.latitude,
         longitude: location.longitude,
         attachmentDataUrl: imagePreview,
+        attachmentFileName: imageFile?.name ?? null,
       })
 
       const tracking = created.requestNumber ?? created.id
-      alert(`Report submitted! Tracking number: ${tracking}`)
+      toast({
+        title: "Report submitted",
+        description: `Tracking number: ${tracking}`,
+      })
       router.push(`/user/reports/${created.id}?new=1`)
     } catch (error) {
       console.error(error)
-      setSubmitError("Unable to submit report. Please try again.")
+      const friendly =
+        error instanceof Error
+          ? error.message
+          : "We couldn’t submit your report right now. Please try again soon."
+      setSubmitError(friendly)
+      toast({
+        title: "Submission failed",
+        description: friendly,
+        variant: "destructive",
+      })
     } finally {
       setIsSubmitting(false)
     }
@@ -323,16 +534,6 @@ export default function NewReportPage() {
                       value={summaryDraft}
                       onChange={(event) => setSummaryDraft(event.target.value)}
                       className="min-h-[120px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="details">AI suggested action</Label>
-                    <textarea
-                      id="details"
-                      value={detailsDraft}
-                      onChange={(event) => setDetailsDraft(event.target.value)}
-                      className="min-h-[140px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
                     />
                   </div>
                 </section>

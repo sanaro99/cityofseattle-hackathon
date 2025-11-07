@@ -35,62 +35,155 @@ Request Management APIs
    - Returns public request summaries in a bounding box around lat/lng. This is a naive radius/bbox implementation for demo.
 
 Prioritization APIs
-1) POST /api/prioritization/classify/
-   - Body: { description, location }
-   - Performs a very small heuristic classification and returns { category, sub_category, urgency, extracted_data }
-   - Intended integration point for an NLP/ML service (e.g., OpenAI + fine-tuned model). Replace with ML pipeline when available.
+Explanation: Replace previous documentation content with an expanded comprehensive documentation file including new endpoints and instructions.
 
-2) POST /api/prioritization/assign/
-   - Body: { request_id }
-   - Finds an available employee (by department if provided) with the least open requests and assigns the request to them. Returns assigned_employee_id and priority_score.
+Seattle City Customer Service API — Documentation
 
-3) POST /api/prioritization/recalculate/
-   - Body: { request_id }
-   - Recalculates priority_score using a placeholder heuristic. Intended to be replaced by real ML logic.
+Overview
+--------
+This repository contains a Django REST API implementation for the "Seattle City Customer Service" project (scsa). The API implements core models, CRUD endpoints, custom actions (status changes, search, nearby), prioritization helpers, authentication (JWT), file uploads, a small Tableau Web Data Connector surface, and developer utilities (health and seeding).
 
-Employee APIs
-- /api/employees/ (ModelViewSet) - list, retrieve, create, update, delete employees.
-- /api/employees/{id}/performance can be implemented later as a custom action.
+This document explains what was added, how to use the core endpoints, data shapes, and notes about deployment and troubleshooting.
 
-Notification APIs
-- /api/notifications/ - create notifications. Currently stores payload in DB; integration with Twilio/SendGrid/AWS SES should be implemented in Notification creation flow.
+What I added (summary)
+----------------------
+- New API endpoints and features implemented in `scsa/api/`:
+   - FileUpload model + `/api/files/` (multipart file uploads returning file URLs)
+   - Signup & Login endpoints for frontend friendliness:
+      - POST `/api/auth/signup/citizen/` -> returns access + refresh tokens and `citizen` profile
+      - POST `/api/auth/signup/employee/` -> returns tokens and `employee` profile
+      - POST `/api/auth/login/` -> returns tokens and `user` + optional `citizen`/`employee` profiles
+   - WorkOrder model and `/api/workorders/` CRUD
+   - RequestHistory model and `/api/request-history/` CRUD
+   - A small seeder endpoint `POST /api/seed/` that creates sample Department, Employee, Citizen, Request and WorkOrder records for local testing
+   - Health endpoint `GET /api/health/` with a tiny JSON payload
+   - Tableau connector endpoints for schema and table data:
+      - GET `/api/tableau/connector/` (schema metadata)
+      - GET `/api/tableau/connector/data/?table=ModelName&limit=...` (table data as JSON)
+   - Hosted WDC template at `/api/tableau/wdc.html` (serves a template that a Tableau Web Data Connector can load)
 
-Authentication
-- JWT endpoints are wired via `rest_framework_simplejwt` (included under `/api/auth/`). Use the included views to obtain tokens.
+- Postman artifacts updated:
+   - `postman_collection.json` now includes the new endpoints, file upload examples (multipart), signup/login examples and the seed/health tools.
+   - `postman_examples.md` updated with signup/login, files, workorders, request-history, seed and health examples.
 
-How to run (local development)
-1) From the `scsa/` directory, create a virtual environment and install requirements:
-   python -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
+Key files changed / added
+------------------------
+- scsa/api/models.py
+   - Added/confirmed models: FileUpload, WorkOrder, RequestHistory (in addition to Department, Employee, Citizen, Request, GeographicArea, Notification)
 
-2) Apply migrations and create a superuser:
-   python manage.py makemigrations
-   python manage.py migrate
-   python manage.py createsuperuser
+- scsa/api/serializers.py
+   - Serializers exist for the above models (FileUploadSerializer, WorkOrderSerializer, RequestHistorySerializer) and for existing models
 
-3) Run the development server:
-   python manage.py runserver
+- scsa/api/views.py
+   - FileUploadViewSet (multipart parsing)
+   - CitizenSignupAPIView, EmployeeSignupAPIView, LoginAPIView (return tokens + profile)
+   - WorkOrderViewSet, RequestHistoryViewSet
+   - TableauConnectorAPIView and TableauDataAPIView (schema + data)
+   - HealthAPIView
+   - SeederAPIView (POST `/api/seed/`)
 
-4) Visit the browsable API at http://127.0.0.1:8000/api/ and admin at /admin/
+- scsa/api/urls.py
+   - Router registrations for: departments, employees, citizens, requests, areas, notifications, files, workorders, request-history
+   - Explicit routes added for prioritization (classify/assign/recalculate), auth (signup/login), tableau connector & hosted WDC, health, and seed
 
-Notes, limitations, and next steps
-- The prioritization endpoints use simple heuristics and do not call any ML models; integrate OpenAI/GPT or an internal model for production-grade classification and priority scoring.
-- Notification sending is not integrated with Twilio/SendGrid; those should be added where Notification objects are created.
-- Geo queries are naive (bounding box). Replace with PostGIS and spatial queries for production.
-- Photos are stored as URL lists (JSONField). For file upload support use Django File/Image fields and a storage backend (S3).
-- Add tests and CI; add permissions so that only authorized employees can change statuses and assign requests.
+- scsa/scsa/settings.py
+   - DRF and SimpleJWT added to INSTALLED_APPS
+   - DATABASE parsing via environment variables (dj-database-url) for Render
+   - MEDIA_URL / MEDIA_ROOT for file uploads in development
+   - Whitenoise static middleware configured (if present in this branch)
 
-Files changed/created summary
-- scsa/scsa/settings.py (modified)
-- scsa/scsa/urls.py (modified)
-- scsa/api/ (new app with models, serializers, views, urls, admin)
-- scsa/requirements.txt (new)
+- postman_collection.json
+   - Expanded with new endpoints and example bodies (multipart support, signup/login examples)
 
-If you want, next I can:
-- Run `python manage.py makemigrations` and `migrate` for you (I can run commands in the shell here if you'd like).
-- Wire up GitHub Actions for tests and linting.
-- Implement a small seeded dataset (departments, sample employees) and a simple unit test for the assign endpoint.
+- postman_examples.md
+   - Updated markdown with the new examples and dev utilities instructions
 
-Contact / Developer notes
-All code is intentionally small and focused to make review fast. Replace the heuristics and placeholders with production integrations as a next step.
+- documentation (new, top-level)
+   - This file: a human-friendly summary of changes, endpoints, and operational notes
+
+Important endpoint summaries and request/response shapes
+-------------------------------------------------------
+- Auth / Token
+   - POST `/api/auth/token/` (existing DRF SimpleJWT) -> { refresh, access }
+   - POST `/api/auth/token/refresh/` -> { access }
+
+- Signup / Login (frontend friendly)
+   - POST `/api/auth/signup/citizen/` (json): { email, password, name, phone, address? } -> { access, refresh, user, citizen }
+   - POST `/api/auth/signup/employee/` (json): { email, password, name, phone, department_id?, role } -> { access, refresh, user, employee }
+   - POST `/api/auth/login/` (json): { email, password } -> { access, refresh, user, citizen?, employee? }
+
+- Files
+   - POST `/api/files/` (multipart/form-data with key `file`) -> 201 and JSON with file metadata and `file` URL (development: served by Django MEDIA settings)
+   - GET `/api/files/` -> list of file records
+
+- Requests
+   - POST `/api/requests/` -> create a service request (UUID primary key). Key fields in request object include: id (UUID), status, description_original, location_lat/lng, photos (array of URLs), citizen (FK), department (FK), assigned_employee (FK), priority_score, etc.
+   - PUT `/api/requests/{id}/status/` -> change status with body { new_status, notes, photos }
+   - GET `/api/requests/search` -> query params q, user_id, phone, email, request_number
+   - GET `/api/requests/nearby` -> query params lat,lng,radius
+
+- WorkOrders
+   - POST `/api/workorders/` (json) -> create a WorkOrder linked to a Request. Fields: request (UUID), description, assigned_employee, estimated_start/end, attachments (many-to-many to FileUpload)
+
+- Request History
+   - POST `/api/request-history/` (json) -> record a lifecycle event: { request, change_type, from_value, to_value, details }
+
+- Prioritization helpers
+   - POST `/api/prioritization/classify/` { description, location } -> category, sub_category, urgency
+   - POST `/api/prioritization/assign/` { request_id } -> assigned_employee_id, priority_score
+   - POST `/api/prioritization/recalculate/` { request_id } -> { priority_score }
+
+- Tableau connector (WDC integration)
+   - GET `/api/tableau/connector/` -> JSON metadata listing available tables and their fields + data URLs
+   - GET `/api/tableau/connector/data/?table=ModelName&limit=N` -> returns JSON rows for the table; e.g. { "Request": [ {...}, {...} ] }
+   - Hosted WDC HTML is available at `/api/tableau/wdc.html` (template served by Django's template loader)
+
+Dev / local testing
+-------------------
+- Create a Python virtualenv and install requirements (the project uses Django, djangorestframework, djangorestframework-simplejwt, and dj-database-url in this branch). If you don't have a requirements.txt in the repo, install the packages manually for local testing.
+
+- Typical local dev steps (macOS / zsh):
+   - python -m venv .venv
+   - source .venv/bin/activate
+   - pip install -r requirements.txt   # if present
+   - python manage.py makemigrations
+   - python manage.py migrate
+   - python manage.py createsuperuser   # optional
+   - python manage.py runserver
+
+- Use Postman to import `postman_collection.json` and the `postman_examples.md` for sample requests.
+- To quickly populate useful data for local testing, `POST /api/seed/` will create a Department, a couple of Employees, a Citizen, a Request and a WorkOrder.
+
+Deployment / Render notes & troubleshooting
+-----------------------------------------
+During testing we observed that static HTML (the WDC template) has been served on the deployed site, but dynamic API endpoints returned HTML 404 or platform 502 pages. Common causes:
+- Deployed revision is not the latest commit (ensure you pushed recent changes and Render has been redeployed).
+- Gunicorn/Django process failing to start due to missing environment variables (DATABASE_URL, DJANGO_SECRET_KEY, ALLOWED_HOSTS, etc.). Check Render deployment logs.
+- If the service is configured to serve a static site instead of a web service, dynamic endpoints will be unreachable.
+
+If you see HTML 404 pages for `/api/...` endpoints while static pages (like `/api/tableau/wdc.html`) succeed, check server logs for stack traces. Also confirm that the deployed `scsa/api/` code matches your local HEAD (git rev-parse HEAD) and that migrations were run on the deployed DB.
+
+Production considerations
+-------------------------
+- File uploads: currently use Django's FileField with local MEDIA; for production use S3 or other object storage with proper bucket policies and CDN.
+- Authentication & permissions: currently token-based; add role-based permissions, per-endpoint rules, and rate limits as needed.
+- Geo queries: this project uses naive bounding boxes for `nearby`; for production use PostGIS and django.contrib.gis for efficient spatial queries.
+- Long lists / tables: add pagination, filtering, and CSV export endpoints where necessary.
+
+Next recommended improvements
+---------------------------
+1) Add automated migration and deploy checks in CI so Render always runs the latest code and applies migrations during deploy.
+2) Integrate S3 or another object store for MEDIA in production.
+3) Add unit tests for critical endpoints and a small integration test exercising the seed->login->create-request->assign flow.
+4) Harden permissions and add audit logging for sensitive operations.
+5) Add CSV export support to `/api/tableau/connector/data/` if Tableau ingestion is easier via CSV.
+
+If you'd like, I can:
+- Add the CSV export option to the connector endpoints.
+- Wire an S3 storage backend and show the necessary environment config.
+- Add Postman scripting to automatically seed data and set environment variables.
+- Help debug the Render deployment (I can examine logs if you can provide access or paste them here).
+
+Contact
+-------
+If anything in this document is out of sync with the code in the repo, tell me which file to open and I'll inspect it and update the documentation accordingly.

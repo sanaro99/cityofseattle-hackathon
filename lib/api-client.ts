@@ -17,12 +17,22 @@ export async function apiFetch<T = unknown>(path: string, options: RequestInit =
   if (!headers.has("Content-Type") && options.body) {
     headers.set("Content-Type", "application/json")
   }
+  if (!headers.has("Accept")) {
+    headers.set("Accept", "application/json")
+  }
 
   if (DEBUG_LOG) {
     console.debug("[apiFetch] →", {
       method: options.method ?? "GET",
       url: target,
       hasBody: Boolean(options.body),
+    })
+  }
+
+  if (process.env.NODE_ENV !== "production") {
+    console.debug("[api-client] apiFetch request", {
+      url: target,
+      method: options.method ?? "GET",
     })
   }
 
@@ -38,6 +48,24 @@ export async function apiFetch<T = unknown>(path: string, options: RequestInit =
 
   if (DEBUG_LOG) {
     console.debug("[apiFetch] ←", { url: target, status: response.status })
+  }
+
+  if (!response.ok && DEBUG_LOG) {
+    const preview = await response.clone().text()
+    console.error("[apiFetch] ← error", {
+      url: target,
+      status: response.status,
+      preview: preview.slice(0, 400),
+    })
+  }
+
+  if (!response.ok && process.env.NODE_ENV !== "production") {
+    const preview = await response.clone().text()
+    console.error("[api-client] apiFetch non-OK response", {
+      url: target,
+      status: response.status,
+      preview: preview.slice(0, 400),
+    })
   }
 
   if (!response.ok) {
